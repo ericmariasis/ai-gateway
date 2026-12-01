@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/envoyproxy/ai-gateway/internal/filterapi"
 	"github.com/envoyproxy/ai-gateway/internal/internalapi"
@@ -2880,27 +2881,46 @@ func TestMCPProxy_handleCompletionComplete_PromptSelector(t *testing.T) {
 }
 
 func TestServePOST_ToolsCallToolNameMetric(t *testing.T) {
-	backendServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":"1","result":"success"}`))
-	}))
-	t.Cleanup(backendServer.Close)
-
 	tests := []struct {
-		name      string
-		tool      string
-		wantCode  int
-		wantAttrs attribute.Set
+		name            string
+		tool            string
+		backendResponse string
+		wantCode        int
+		wantAttrs       attribute.Set
 	}{
 		{
-			name:     "allowed tool records upstream name",
-			tool:     "backend1__test-tool",
-			wantCode: http.StatusOK,
+			name:            "allowed tool records upstream name",
+			tool:            "backend1__test-tool",
+			backendResponse: `{"jsonrpc":"2.0","id":"1","result":"success"}`,
+			wantCode:        http.StatusOK,
 			wantAttrs: attribute.NewSet(
 				attribute.String("mcp.backend", "backend1"),
 				attribute.String("mcp.method.name", "tools/call"),
 				attribute.String("status", "success"),
+				attribute.String("gen_ai.tool.name", "test-tool"),
+			),
+		},
+		{
+			name:            "failed tool result records upstream name",
+			tool:            "backend1__test-tool",
+			backendResponse: `{"jsonrpc":"2.0","id":"1","result":{"isError":true,"content":[{"type":"text","text":"tool failed"}]}}`,
+			wantCode:        http.StatusOK,
+			wantAttrs: attribute.NewSet(
+				attribute.String("mcp.backend", "backend1"),
+				attribute.String("mcp.method.name", "tools/call"),
+				attribute.String("status", "failed"),
+				attribute.String("gen_ai.tool.name", "test-tool"),
+			),
+		},
+		{
+			name:            "backend JSON-RPC error records upstream name",
+			tool:            "backend1__test-tool",
+			backendResponse: `{"jsonrpc":"2.0","id":"1","error":{"code":-32603,"message":"weather unavailable"}}`,
+			wantCode:        http.StatusOK,
+			wantAttrs: attribute.NewSet(
+				attribute.String("mcp.backend", "backend1"),
+				attribute.String("mcp.method.name", "tools/call"),
+				attribute.String("status", "error"),
 				attribute.String("gen_ai.tool.name", "test-tool"),
 			),
 		},
@@ -2917,6 +2937,16 @@ func TestServePOST_ToolsCallToolNameMetric(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			backendServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.backendResponse == "" {
+					t.Error("rejected tool reached the backend")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.WriteString(w, tc.backendResponse)
+			}))
+			t.Cleanup(backendServer.Close)
+
 			mr := sdkmetric.NewManualReader()
 			proxy := newTestMCPProxyWithToolNameMetrics(mr)
 			proxy.backendListenerAddr = backendServer.URL
@@ -2938,7 +2968,19 @@ func TestServePOST_ToolsCallToolNameMetric(t *testing.T) {
 			proxy.servePOST(rr, req)
 
 			require.Equal(t, tc.wantCode, rr.Code, rr.Body.String())
-			require.Equal(t, 1, int(testotel.GetCounterValue(t, mr, "mcp.method.count", tc.wantAttrs)))
+			var data metricdata.ResourceMetrics
+			require.NoError(t, mr.Collect(t.Context(), &data))
+			var points []metricdata.DataPoint[float64]
+			for _, scope := range data.ScopeMetrics {
+				for _, m := range scope.Metrics {
+					if m.Name == "mcp.method.count" {
+						points = append(points, m.Data.(metricdata.Sum[float64]).DataPoints...)
+					}
+				}
+			}
+			require.Len(t, points, 1)
+			require.Equal(t, 1.0, points[0].Value)
+			require.Equal(t, tc.wantAttrs.ToSlice(), points[0].Attributes.ToSlice())
 		})
 	}
 }
