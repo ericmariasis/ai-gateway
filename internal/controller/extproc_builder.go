@@ -300,7 +300,7 @@ type extProcConfigDigest struct {
 	// fixed at creation, so a change must roll the pods or writes beyond the old count are
 	// invisible to them. Omitted at the default so existing deployments keep their hash.
 	BundleMaxSlots int `json:",omitempty"`
-	// MCPMetricsToolNameAttribute is omitted when disabled so existing deployments keep their hash.
+	// Omit MCPMetricsToolNameAttribute unless this gateway will record tool names.
 	MCPMetricsToolNameAttribute bool `json:",omitempty"`
 }
 
@@ -317,7 +317,7 @@ func (b *extProcBuilder) extProcContainerHash(input extProcContainerInput) strin
 		SpanRequestHeaderAttributes:    b.spanRequestHeaderAttributes,
 		MetricsRequestHeaderAttributes: b.metricsRequestHeaderAttributes,
 		LogRequestHeaderAttributes:     b.logRequestHeaderAttributes,
-		MCPMetricsToolNameAttribute:    b.mcpMetricsToolNameAttribute,
+		MCPMetricsToolNameAttribute:    input.needMCP && b.mcpMetricsToolNameAttribute,
 		RootPrefix:                     b.rootPrefix,
 		EndpointPrefixes:               b.endpointPrefixes,
 		ExtraEnvVars:                   b.extraEnvVars,
@@ -396,7 +396,7 @@ func (b *extProcBuilder) buildExtProcBaseArgs(needMCP bool) []string {
 	if b.enableRedaction {
 		args = append(args, "-enableRedaction")
 	}
-	if b.mcpMetricsToolNameAttribute {
+	if needMCP && b.mcpMetricsToolNameAttribute {
 		args = append(args, "-mcpMetricsToolNameAttribute")
 	}
 	return args

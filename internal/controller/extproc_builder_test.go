@@ -128,11 +128,13 @@ func TestExtProcContainerHash_Drift(t *testing.T) {
 		b.enableRedaction = true
 		return b
 	}())
-	assertDrifts("mcpMetricsToolNameAttribute", func() *extProcBuilder {
+	t.Run("mcpMetricsToolNameAttribute", func(t *testing.T) {
 		b := newTestBuilder()
 		b.mcpMetricsToolNameAttribute = true
-		return b
-	}())
+		require.Equal(t, baseHash, b.extProcContainerHash(input))
+		mcpInput := extProcContainerInput{needMCP: true}
+		require.NotEqual(t, base.extProcContainerHash(mcpInput), b.extProcContainerHash(mcpInput))
+	})
 	assertDrifts("maxRecvMsgSize", func() *extProcBuilder {
 		b := newTestBuilder()
 		b.maxRecvMsgSize = 42
@@ -475,5 +477,6 @@ func TestBuildExtProcBaseArgs_MCPMetricsToolNameAttribute(t *testing.T) {
 	require.NotContains(t, b.buildExtProcBaseArgs(true), "-mcpMetricsToolNameAttribute")
 
 	b.mcpMetricsToolNameAttribute = true
+	require.NotContains(t, b.buildExtProcBaseArgs(false), "-mcpMetricsToolNameAttribute")
 	require.Contains(t, b.buildExtProcBaseArgs(true), "-mcpMetricsToolNameAttribute")
 }
