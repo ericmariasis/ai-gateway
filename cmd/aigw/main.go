@@ -64,8 +64,9 @@ type (
 		ListenAddress string `name:"listen-address" env:"AIGW_LISTEN_ADDRESS" default:"127.0.0.1" help:"IP address the gateway listens on. Defaults to loopback, so only this machine can use the gateway and the credentials it holds. Use 0.0.0.0 to accept connections from other machines or from outside a container (e.g. Docker port publishing)."`
 		RunID         string `name:"run-id" env:"AIGW_RUN_ID" help:"Run identifier for this invocation. Defaults to timestamp-based ID or $AIGW_RUN_ID. Use '0' for Docker/Kubernetes."`
 
-		MCPSessionEncryptionIterations int `name:"mcp-session-encryption-iterations" help:"Number of iterations for MCP session encryption key derivation." default:"100000"`
-		FileIDEncryptionIterations     int `name:"file-id-encryption-iterations" help:"Number of iterations for Files/Batch API id encryption key derivation." default:"100000"`
+		MCPSessionEncryptionIterations int  `name:"mcp-session-encryption-iterations" help:"Number of iterations for MCP session encryption key derivation." default:"100000"`
+		FileIDEncryptionIterations     int  `name:"file-id-encryption-iterations" help:"Number of iterations for Files/Batch API id encryption key derivation." default:"100000"`
+		MCPMetricsToolNameAttribute    bool `name:"mcp-metrics-tool-name-attribute" help:"Add gen_ai.tool.name to mcp.method.count for tools/call."`
 
 		mcpConfig *autoconfig.MCPServers `kong:"-"` // Internal field: normalized MCP JSON data
 		dirs      *xdg.Directories       `kong:"-"` // Internal field: XDG directories, set by BeforeApply

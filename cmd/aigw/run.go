@@ -77,6 +77,8 @@ type runCmdContext struct {
 	udsPath string
 	// adminPort is the HTTP port for the admin server.
 	adminPort int
+	// mcpMetricsToolNameAttribute enables resolved tool names on MCP method counts.
+	mcpMetricsToolNameAttribute bool
 	// extProcLauncher is the function used to launch the external processor.
 	extProcLauncher func(ctx context.Context, args []string, w io.Writer) error
 	// fakeClientSet is the fake client set for the k8s resources. The objects are written to this client set and updated
@@ -155,6 +157,7 @@ func run(ctx context.Context, c *cmdRun, o *runOpts, stdout, stderr io.Writer) e
 		tmpdir:                         filepath.Dir(o.logPath), // runDir
 		udsPath:                        o.extprocUDSPath,
 		adminPort:                      c.AdminPort,
+		mcpMetricsToolNameAttribute:    c.MCPMetricsToolNameAttribute,
 		extProcLauncher:                o.extProcLauncher,
 		mcpSessionEncryptionIterations: c.MCPSessionEncryptionIterations,
 		fileIDEncryptionIterations:     c.FileIDEncryptionIterations,
@@ -564,6 +567,9 @@ func (runCtx *runCmdContext) mustStartExtProc(
 		args = append(args, "--logLevel", "debug")
 	} else {
 		args = append(args, "--logLevel", "warn")
+	}
+	if runCtx.mcpMetricsToolNameAttribute {
+		args = append(args, "-mcpMetricsToolNameAttribute")
 	}
 
 	if value, ok := os.LookupEnv("OTEL_AIGW_REQUEST_HEADER_ATTRIBUTES"); ok {

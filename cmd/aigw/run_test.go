@@ -38,11 +38,38 @@ func TestRun(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
 	t.Setenv("OPENAI_API_KEY", "unused")
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	opts := testRunOpts(t, func(context.Context, []string, io.Writer) error { return nil })
-	require.NoError(t, run(ctx, &cmdRun{Debug: true}, opts, os.Stdout, os.Stderr))
+	for _, tt := range []struct {
+		name      string
+		args      []string
+		wantCount int
+	}{
+		{"default", []string{"run", "--debug"}, 0},
+		{"tool name metrics enabled", []string{"run", "--debug", "--mcp-metrics-tool-name-attribute"}, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, key := range []string{"AIGW_CONFIG_HOME", "AIGW_DATA_HOME", "AIGW_STATE_HOME", "AIGW_RUNTIME_DIR"} {
+				t.Setenv(key, t.TempDir())
+			}
+			var capturedArgs []string
+			doMain(t.Context(), os.Stdout, os.Stderr, tt.args, func(code int) { t.Fatalf("unexpected exit %d", code) },
+				func(ctx context.Context, c *cmdRun, opts *runOpts, stdout, stderr io.Writer) error {
+					opts.extProcLauncher = func(_ context.Context, args []string, _ io.Writer) error {
+						capturedArgs = args
+						return nil
+					}
+					require.NoError(t, run(ctx, c, opts, stdout, stderr))
+					return nil
+				}, nil, nil)
+			require.NotEmpty(t, capturedArgs)
+			var count int
+			for _, arg := range capturedArgs {
+				if arg == "-mcpMetricsToolNameAttribute" {
+					count++
+				}
+			}
+			require.Equal(t, tt.wantCount, count)
+		})
+	}
 }
 
 func TestRunExtprocStartFailure(t *testing.T) {

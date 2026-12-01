@@ -172,6 +172,9 @@ Flags:
       --file-id-encryption-iterations=100000
                               Number of iterations for Files/Batch API id
                               encryption key derivation.
+      --mcp-metrics-tool-name-attribute
+                              Add gen_ai.tool.name to mcp.method.count for
+                              tools/call.
 `,
 			expPanicCode: ptr.To(0),
 		},
