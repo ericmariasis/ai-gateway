@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"k8s.io/utils/ptr"
 
 	"github.com/envoyproxy/ai-gateway/internal/filterapi"
@@ -4043,4 +4044,49 @@ func TestServeModernPOST_ToolsCallToolNameMetric(t *testing.T) {
 			require.Equal(t, 1, int(testotel.GetCounterValue(t, mr, "mcp.method.count", tc.wantAttrs)))
 		})
 	}
+}
+
+func TestServeModernPOST_SelectorRejectedToolsShareErrorSeries(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("selector-rejected tool reached east: %q", r.Header.Get(mcpNameHeader))
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(server.Close)
+
+	reader := sdkmetric.NewManualReader()
+	proxy := newTestMCPProxyWithToolNameMetrics(reader)
+	east := filterapi.MCPBackend{Name: "east", ToolSelector: &filterapi.MCPToolSelector{Include: []string{"forecast"}}}
+	require.NoError(t, proxy.LoadConfig(t.Context(), &filterapi.Config{MCPConfig: &filterapi.MCPConfig{
+		BackendListenerAddr: server.URL,
+		Routes:              []filterapi.MCPRoute{{Name: "test-route", Backends: []filterapi.MCPBackend{east}}},
+	}}))
+
+	for _, tool := range []string{"conditions", "alerts"} {
+		name := downstreamResourceName(tool, "east")
+		r := newModernRequest("tools/call")
+		r.Header.Set(mcpNameHeader, name)
+		req := modernReq(t, "tools/call", fmt.Appendf(nil, `{"name":%q}`, name))
+		rr := httptest.NewRecorder()
+		proxy.serveModernPOST(rr, r, req, time.Now())
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	}
+
+	var data metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &data))
+	var points []metricdata.DataPoint[float64]
+	for _, scope := range data.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name == "mcp.method.count" {
+				points = append(points, m.Data.(metricdata.Sum[float64]).DataPoints...)
+			}
+		}
+	}
+	require.Len(t, points, 1)
+	require.Equal(t, 2.0, points[0].Value)
+	wantAttrs := attribute.NewSet(
+		attribute.String("mcp.backend", "east"),
+		attribute.String("mcp.method.name", "tools/call"),
+		attribute.String("status", string(metrics.MCPStatusError)),
+	)
+	require.Equal(t, wantAttrs.ToSlice(), points[0].Attributes.ToSlice())
 }
